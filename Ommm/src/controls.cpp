@@ -12,6 +12,7 @@
 
 PotState potState[TOTAL_POTS];
 
+#define MOVE_THRESHOLD 2
 LayerMenuPage currentLayerPage = PAGE_PITCH_FILTER_RES;
 SelectedLayer selectedLayer = MENU_LAYER_0;
 int lastComplexityLevel[NUM_LAYERS] = {-1, -1};
@@ -70,7 +71,7 @@ void initControls()
 // Devuelve true y llena outFraction01 (0.0-1.0) SOLO cuando corresponde actualizar.
 // Mientras está "trabado", exige un movimiento > moveThreshold para destrabarse.
 // Una vez destrabado, actualiza siempre (hasta que se vuelva a trabar con relockAllPots()).
-bool readPotFraction(int pin, PotState &state, float &outFraction01, int moveThreshold = 5)
+bool readPotFraction(int pin, PotState &state, float &outFraction01, int moveThreshold = MOVE_THRESHOLD)
 {
     int raw = analogRead(pin);
 
@@ -94,7 +95,7 @@ bool readPotFraction(int pin, PotState &state, float &outFraction01, int moveThr
     return true;
 }
 
-bool readPot(int pin, PotState &state, float minValue, float maxValue, float &outMapped, int moveThreshold = 6)
+bool readPot(int pin, PotState &state, float minValue, float maxValue, float &outMapped, int moveThreshold = MOVE_THRESHOLD)
 {
     float frac;
     if (!readPotFraction(pin, state, frac, moveThreshold))
@@ -165,15 +166,7 @@ void confirmMemoryOperation()
         if (loadMemorySlot == -1)
         {
             setDefaultParameters();
-            for (int i = 0; i < NUM_LAYERS; i++)
-            {
-                setLayerComplexity(layers[i], layers[i].complexity);
-                assignHarmonyNotes(layers[i]);
-                layers[i].layerNeedsRebuild = true;
-                layers[i].harmonyNeedsRebuild = layers[i].harmonyMode == HARMONY_SEQUENCE;
-                layers[i].sequenceSounding = false;
-            }
-            applyEffects();
+
         }
         else if (loadMemory(loadMemorySlot))
             currentMemorySlot = loadMemorySlot;
@@ -287,12 +280,12 @@ void readPots()
         {
         case PAGE_DISTORTION:
         {
-            if (readPotFraction(POT_PIN[0], potState[0], frac))
+            if (readPotFraction(POT_PIN[1], potState[1], frac))
             {
                 audioEffects.distType = quantizeFraction(frac, 2);
                 changedFX = true;
             }
-            if (readPot(POT_PIN[1], potState[1], 0.0f, 1.0f, mapped))
+            if (readPot(POT_PIN[0], potState[0], 0.0f, 1.0f, mapped))
             {
                 audioEffects.distMix = mapped; // 0 = dry, 1 = wet total
                 changedFX = true;

@@ -73,6 +73,16 @@ void setDefaultParameters()
     audioEffects.reverbLiveness = 0.3f;
     audioEffects.chorusDepth = 1.0f;
 
+    //aplicar los parametros
+    for (int i = 0; i < NUM_LAYERS; i++)
+    {
+        setLayerComplexity(layers[i], layers[i].complexity);
+        assignHarmonyNotes(layers[i]);
+        layers[i].layerNeedsRebuild = true;
+        layers[i].harmonyNeedsRebuild = layers[i].harmonyMode == HARMONY_SEQUENCE;
+        layers[i].sequenceSounding = false;
+    }
+    applyEffects();
 }
 
 // Reserva el rango MÁXIMO posible por capa. Los índices quedan fijos

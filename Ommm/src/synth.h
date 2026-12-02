@@ -10,7 +10,7 @@
 #define COMPLEXITY_MAX 1023
 
 // Rango de del oscilador
-#define MIDI_NOTE_MIN 0.0f  // C1, ~33 Hz
+#define MIDI_NOTE_MIN 12.0f
 #define MIDI_NOTE_MAX 84.0f  
 
 #define FILTER_FREQ_MIN 1

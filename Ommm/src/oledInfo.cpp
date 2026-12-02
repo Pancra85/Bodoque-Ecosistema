@@ -84,12 +84,12 @@ void getPageLabels(Layer &l, LayerMenuPage page, ParamLabel labels[3])
         labels[2] = {"Tiemp", (float)l.millisPerStep, 0};
         break;
     case PAGE_DISTORTION:
-        labels[0] = {"Tipo", (float)audioEffects.distType, 0};
+        labels[0] = {"Dist", audioEffects.distMix, 1};
         labels[1] = {"Drive", audioEffects.distDrive, 1};
-        labels[2] = {"Mix", audioEffects.distMix, 1};
+        labels[2] = {"Tipo",(float)audioEffects.distType, 0 };
         break;
     case PAGE_CHORUS:
-        labels[0] = {"Level", audioEffects.chorusLevel, 1};
+        labels[0] = {"Choru", audioEffects.chorusLevel, 1};
         labels[1] = {"Depth", audioEffects.chorusDepth, 1};
         labels[2] = {"Freq", audioEffects.chorusLfoFreq, 2};
         break;
@@ -179,7 +179,7 @@ void printOptionValue(Layer &layer, LayerMenuPage page, int valueIndex, ParamLab
             return;
         }
     }
-    else if (page == PAGE_DISTORTION && valueIndex == 0)
+    else if (page == PAGE_DISTORTION && valueIndex == 2)
     {
         display.print(audioEffects.distType ? "1FLD" : "0DRV");
         return;
