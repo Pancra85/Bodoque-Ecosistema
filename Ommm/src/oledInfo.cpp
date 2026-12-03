@@ -86,7 +86,7 @@ void getPageLabels(Layer &l, LayerMenuPage page, ParamLabel labels[3])
     case PAGE_DISTORTION:
         labels[0] = {"Dist", audioEffects.distMix, 1};
         labels[1] = {"Drive", audioEffects.distDrive, 1};
-        labels[2] = {"Tipo",(float)audioEffects.distType, 0 };
+        labels[2] = {"Tipo", (float)audioEffects.distType, 0};
         break;
     case PAGE_CHORUS:
         labels[0] = {"Choru", audioEffects.chorusLevel, 1};
@@ -350,7 +350,8 @@ void updateOLED()
 
     // variable para saber si debe mostrar los separadores y el nombre del menu
     bool displayMenuInfo = selectedLayer != MENU_EFFECTS ||
-                           (currentLayerPage != PAGE_REVERB && currentLayerPage != PAGE_CHORUS) || effectsEnabledConfig == 1;
+                           (currentLayerPage != PAGE_REVERB && currentLayerPage != PAGE_CHORUS) ||
+                           (effectsEnabledConfig == 1);
 
     const int displayedLayerIndex = selectedLayer == MENU_LAYER_1 ? 1 : 0;
     Layer &l = layers[displayedLayerIndex];
@@ -366,7 +367,7 @@ void updateOLED()
     }
     else
     {
-        if (displayMenuInfo)
+        if (displayMenuInfo && currentLayerPage != PAGE_CHORUS)
         {
             display.drawLine(64, 0, 64, 42, SSD1306_WHITE);
             display.drawLine(0, 21, 128, 21, SSD1306_WHITE);
@@ -377,7 +378,7 @@ void updateOLED()
     // --- Zona 1: Capa actual (arriba izq.) ---
     display.setCursor(2, 5);
 
-    if (displayMenuInfo && currentLayerPage != PAGE_MEMORY)
+    if (displayMenuInfo && currentLayerPage != PAGE_MEMORY && currentLayerPage != PAGE_CHORUS)
     {
         display.print("Capa:");
         const int boxX = 42, boxY = 0, boxW = 18, boxH = 16;
@@ -444,7 +445,7 @@ void updateOLED()
         }
         display.setTextColor(SSD1306_WHITE);
     }
-    else if ((currentLayerPage == PAGE_CHORUS || currentLayerPage == PAGE_REVERB) && !effectsEnabledConfig)
+    else if ((currentLayerPage == PAGE_REVERB) && !effectsEnabledConfig)
     {
         display.setCursor(19, 12);
         display.print("FX DESABILITADO");
@@ -452,6 +453,13 @@ void updateOLED()
         display.print("MAS OSCILADORES (");
         display.print(MAX_OSCS_PER_LAYER_NOFX);
         display.print(")");
+    }
+    else if (currentLayerPage == PAGE_CHORUS)
+    {
+        display.setCursor(12, 12);
+        display.print("SE ALQUILA ESPACIO");
+        display.setCursor(16, 27);
+        display.print("PARA PUBLICIDAD");
     }
     else
     {

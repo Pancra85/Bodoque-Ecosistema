@@ -419,7 +419,7 @@ void applyEffects()
     e.reverb_level = effectsEnabledConfig ? audioEffects.reverbLevel : 0.0f;
     e.reverb_liveness = effectsEnabledConfig ? audioEffects.reverbLiveness : 0.0f;
     e.reverb_damping = effectsEnabledConfig ? audioEffects.reverbDamping : 0.0f;
-    audioEffects.reverbXoverHz = 3000;
+    audioEffects.reverbXoverHz = 1500;
     e.reverb_xover_hz = effectsEnabledConfig ? audioEffects.reverbXoverHz : 0.0f;
 
     e.chorus_level = effectsEnabledConfig ? audioEffects.chorusLevel : 0.0f;
