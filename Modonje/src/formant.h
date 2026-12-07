@@ -5,15 +5,7 @@
 // MOTOR DE SÍNTESIS POR FORMANTES (estilo Klatt, en punto fijo)
 // =====================================================================
 //
-//   pulso glotal (tono f0) ─┐
-//                           ├─> F1 -> F2 -> F3 -> F4 ───────────┐  (voz y aspiración)
-//   ruido (aspiración AH) ──┘                                   │
-//                                  ┌─> banda grave (en F2) ─┐   ├─> salida
-//   ruido (fricación AF) ──────────┼─> banda media (~2,7 k) ┼───┘  (s, sh, f,
-//                                  ├─> banda aguda (~5,5 k) ┤      explosiones)
-//                                  └─> sin filtrar ─────────┘
-//
-// Con voz, el ruido sale "a pulsos": baja mientras la glotis está cerrada.
+// Pulso glotal (tono f0) -> F1 -> F2 -> F3 -> F4 -> salida.
 //
 // El RP2040 no tiene unidad de punto flotante, así que el cálculo de
 // cada muestra se hace con enteros. Los coeficientes de los filtros se
@@ -30,11 +22,6 @@ struct VoiceParams
     float F1, F2, F3; // formantes (Hz)
     float B1, B2, B3; // anchos de banda de los formantes (Hz)
     float AV;         // amplitud de la voz (0..1)
-    float AH;         // aspiración: ruido que entra por la fuente (0..1)
-    float AF;         // fricación: ruido filtrado en paralelo (0..1)
-    // Forma del ruido de fricación: cuánto de cada banda (0..1, normalizadas
-    // para dar el mismo nivel). La banda grave se centra en F2.
-    float ALo, AMid, AHi, ABy;
     // Nasalidad (m, n): AN = cantidad (0..1, se desliza como los formantes);
     // FNotch = centro del "hueco" de la nariz (~1000 Hz m, ~2000 Hz n).
     float AN, FNotch;
@@ -88,7 +75,7 @@ struct AntiResonator
 class FormantSynth
 {
 public:
-    void init(uint32_t seed); // seed: semilla del ruido (distinta en cada voz)
+    void init(uint32_t seed); // semilla para la variación aleatoria de cada voz
 
     // Hacia dónde tienen que ir los parámetros y en cuánto tiempo.
     // freqGlideMs: velocidad de los formantes (las transiciones de las consonantes).
@@ -145,9 +132,9 @@ private:
     float vibDepthTgt = 0.0f, vibDepth = 0.0f, vibRate = 5.0f;
     float vibPhase = 0.0f; // 0..1, una vuelta = un ciclo de vibrato
     float vibIrreg = 0.0f;
-    float vibNoiseRate = 0, vibNoiseDepth = 0;   // ruido lento actual (-1..1)
-    float vibTargetRate = 0, vibTargetDepth = 0; // hacia dónde va el ruido lento
-    int vibNoiseTimer = 0;                       // bloques hasta el próximo objetivo
+    float vibVariationRate = 0, vibVariationDepth = 0;
+    float vibTargetRate = 0, vibTargetDepth = 0;
+    int vibVariationTimer = 0;
 
     // Glotis
     uint32_t invOqQ8 = (uint32_t)(256.0f / 0.6f); // 1 / cociente de apertura, Q8
@@ -158,10 +145,9 @@ private:
     int32_t shimmerQ15 = 32768;                   // factor de amplitud del período actual
 
     int32_t randQ15(); // número aleatorio en ±32768
-    int32_t voiceGainQ = 0, fricGainQ = 0; // ganancias del bloque anterior (Q16)
+    int32_t voiceGainQ = 0; // ganancia del bloque anterior (Q16)
 
     Resonator r1, r2, r3, r4;
-    Resonator rLo, rMid, rHi; // banco de filtros del ruido de fricación
 
     // Nasalidad: par nasal (resonancia + anti-resonancia, murmullo grave) y
     // muesca de lugar (anti-resonancia angosta + resonancia ancha). Con AN = 0
@@ -175,5 +161,5 @@ private:
     int32_t tilt = 0;       // estado del pasabajos de la fuente
     uint32_t rng = 2463534242u;
 
-    int32_t avQ = 0, ahQ = 0, afQ = 0; // amplitudes al final del bloque anterior (Q15)
+    int32_t avQ = 0; // amplitud al final del bloque anterior (Q15)
 };

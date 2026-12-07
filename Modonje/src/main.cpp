@@ -17,7 +17,7 @@
 //   0 voz:      transposición, apertura de la vocal, posición adelante/atrás
 //   1 vibrato:  profundidad, velocidad, irregularidad
 //   2 ritmo:    tempo, largo del compás, probabilidad
-//   3 timbre:   volumen, soplo + aspereza, tamaño del tracto vocal
+//   3 timbre:   volumen, aspereza, tamaño del tracto vocal
 // =====================================================================
 constexpr uint8_t NUM_KNOB_MODES = 4;
 enum KnobMode : uint8_t
@@ -41,7 +41,6 @@ constexpr int SEQ_LEN_MIN = 8;
 constexpr int SEQ_LEN_DEFAULT = 16;
 constexpr int SEQ_STEPS = 32;   // máximo de pasos (y tamaño de la memoria)
 constexpr int SEQ_LEN_CHOICES = (SEQ_STEPS - SEQ_LEN_MIN) / 2; // posiciones de la perilla - 1
-constexpr float BREATH_MAX = 0.4f;
 constexpr float SCALE_MIN = 0.8f;  // tamaño al mínimo: voz "grande"
 constexpr float SCALE_MAX = 1.25f; // tamaño al máximo: voz "chica" (al medio = 1,0)
 
@@ -791,7 +790,6 @@ void handleInput()
             speech[v].setVowel(waveOpen, waveFront);
         else // la vocal manual (última fijada con Ω y λ)
             speech[v].setVowel(voice[1], voice[2]);
-        speech[v].setBreath(timbre[1] * BREATH_MAX);
         formant[v].setVibrato(vibDepth, vibRate, vib[2]);
         formant[v].setVolume(timbre[0]);
         formant[v].setGlottis(GLOTTIS_OQ, GLOTTIS_BRIGHTNESS, timbre[1]);

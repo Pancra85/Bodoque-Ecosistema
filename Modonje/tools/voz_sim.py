@@ -11,8 +11,7 @@ Uso:
                                           e imprime los niveles medidos.
 
 "viejo" = consonantes como estaban antes del rediseño.
-"nuevo" = consonantes con banco de filtros de ruido, ruido a pulsos y
-          transiciones lineales (lo que tiene el firmware ahora).
+"nuevo" = consonantes con transiciones lineales (lo que tiene el firmware ahora).
 """
 import math
 import os
@@ -30,7 +29,6 @@ BMS = BLOCK * 1000.0 / FS
 # ---------------------------------------------------------------------
 F4_HZ, B4_HZ = 3300.0, 250.0
 VOICE_GAIN = 17000.0
-FRIC_GAIN_OLD = 150000.0
 OUTPUT_BOOST = 2.5
 PITCH_GLIDE_MS = 15.0
 COMP_F1_LOW, COMP_F1_HIGH, COMP_MAX_DB = 300.0, 700.0, 5.0
@@ -40,17 +38,6 @@ SOFT_KNEE, SOFT_RANGE = 22000.0, 32767.0 - 22000.0
 
 B1_HZ, B2_HZ, B3_HZ = 80.0, 90.0, 150.0
 MIN_VOWEL_MS, RELEASE_MS = 80.0, 40.0
-
-# ---- Nuevo: banco de filtros del ruido y ruido a pulsos ----
-# (estos valores son los que se copian a formant.cpp)
-FRIC_GAIN_NEW = 60000.0
-LO_BW = 300.0               # banda grave: sigue al F2 del tramo (locus)
-MID_HZ, MID_BW = 2700.0, 500.0  # banda media: sh
-HI_HZ, HI_BW = 5500.0, 1800.0   # banda aguda: s, t
-PULSE_DEPTH = 0.7           # cuánto baja el ruido con la glotis cerrada (si hay voz)
-# Normalización: con amplitud 1 cada banda da el mismo nivel que la aguda
-# (medido con ruido blanco; depende del ancho de banda, no del centro).
-LO_NORM, MID_NORM, BY_NORM = 2.44, 1.88, 0.354
 
 # ---- Nasales ----
 # AN = cantidad de nasalidad (0..1, se desliza como los formantes):
@@ -107,15 +94,6 @@ class Res:
         B = 2 * r * math.cos(2 * math.pi * f / FS)
         self.a, self.b, self.c = 1 - B - C, B, C
 
-    def set_peak(self, f, bw):
-        r = math.exp(-math.pi * bw / FS)
-        C = -r * r
-        w = 2 * math.pi * f / FS
-        B = 2 * r * math.cos(w)
-        re = 1 - B * math.cos(w) - C * math.cos(2 * w)
-        im = B * math.sin(w) + C * math.sin(2 * w)
-        self.a, self.b, self.c = math.sqrt(re * re + im * im), B, C
-
     def run(self, x):
         a, b, c, y1, y2 = self.a, self.b, self.c, self.y1, self.y2
         y = np.empty_like(x)
@@ -132,11 +110,10 @@ FREQ_KEYS = ("F1", "F2", "F3", "B1", "B2", "B3", "AN")
 
 
 class Synth:
-    def __init__(self, new, seed=1):
+    def __init__(self, new):
         self.new = new
         self.cur = dict(f0=120, F1=700, F2=1300, F3=2500, B1=80, B2=90, B3=150,
-                        AV=0, AH=0, AF=0, FF=5000, BF=2000,
-                        ALo=0, AMid=0, AHi=0, ABy=0, AN=0, FNotch=1000)
+                        AV=0, AN=0, FNotch=1000)
         self.tgt = dict(self.cur)
         self.rNP, self.rNZ = Res(), AntiRes()
         self.rNP.set(FNP, BNP)
@@ -146,13 +123,9 @@ class Synth:
         self.kFreq = self.kAmp = 1.0
         self.r = [Res() for _ in range(4)]
         self.r[3].set(F4_HZ, B4_HZ)
-        self.rFric = Res()
-        self.rLo, self.rMid, self.rHi = Res(), Res(), Res()
         self.phase = 0
         self.tilt = 0.0
-        self.lastNoise = 0.0
-        self.rng = np.random.default_rng(seed)
-        self.avQ = self.ahQ = self.afQ = 0.0
+        self.avQ = 0.0
         self.tick = 0
         self.comp = 1.0
         # rampa lineal de formantes (nuevo)
@@ -194,31 +167,20 @@ class Synth:
         else:
             for k in FREQ_KEYS:
                 cur[k] += (tgt[k] - cur[k]) * self.kFreq
-        for k in ("AV", "AH", "AF"):
-            cur[k] += (tgt[k] - cur[k]) * self.kAmp
-        for k in ("FF", "BF", "ALo", "AMid", "AHi", "ABy"):
-            cur[k] = tgt[k]
+        cur["AV"] += (tgt["AV"] - cur["AV"]) * self.kAmp
 
         self.tick += 1
         if self.tick % 2 == 0 or self.tick == 1:
             self.r[0].set(cur["F1"], cur["B1"])
             self.r[1].set(cur["F2"], cur["B2"])
             self.r[2].set(cur["F3"], cur["B3"])
-            if self.new:
-                self.rLo.set_peak(tgt["F2"], LO_BW)
-                self.rMid.set_peak(MID_HZ, MID_BW)
-                self.rHi.set_peak(HI_HZ, HI_BW)
-            elif tgt["AF"] > 0 or self.afQ > 0:
-                self.rFric.set_peak(cur["FF"], cur["BF"])
             t = min(1, max(0, (COMP_F1_HIGH - cur["F1"]) / (COMP_F1_HIGH - COMP_F1_LOW)))
             self.comp = 10 ** (COMP_MAX_DB * t / 20)
 
         n = np.arange(1, BLOCK + 1)
-        av1, ah1, af1 = (min(1, max(0, cur[k])) for k in ("AV", "AH", "AF"))
+        av1 = min(1, max(0, cur["AV"]))
         av = self.avQ + (av1 - self.avQ) * n / BLOCK
-        ah = self.ahQ + (ah1 - self.ahQ) * n / BLOCK
-        af = self.afQ + (af1 - self.afQ) * n / BLOCK
-        self.avQ, self.ahQ, self.afQ = av1, ah1, af1
+        self.avQ = av1
 
         inc = int(cur["f0"] * 4294967296.0 / FS)
         ph = (self.phase + inc * n) % 4294967296
@@ -232,12 +194,7 @@ class Synth:
             tilt[i] = tl
         self.tilt = tl
 
-        noise = self.rng.integers(-16384, 16384, BLOCK).astype(float)
-        if self.new:
-            closed = t >= 1
-            noise = noise * (1 - PULSE_DEPTH * np.minimum(1, av) * closed)
-
-        src = tilt * av + noise * ah
+        src = tilt * av
         v = src
         if self.new:
             # Nasalidad: solo se calcula mientras AN > 0.
@@ -259,95 +216,29 @@ class Synth:
         for r in self.r:
             v = r.run(v)
 
-        if self.new:
-            # Banco en paralelo alimentado con ruido blanco parejo; cada banda
-            # normalizada para que con amplitud 1 todas den el mismo nivel.
-            x = noise * af
-            f = (cur["ALo"] * LO_NORM * self.rLo.run(x) + cur["AMid"] * MID_NORM * self.rMid.run(x)
-                 + cur["AHi"] * self.rHi.run(x) + cur["ABy"] * BY_NORM * x)
-            fg = FRIC_GAIN_NEW * OUTPUT_BOOST
-        else:
-            nd = np.diff(np.concatenate(([self.lastNoise], noise)))
-            self.lastNoise = noise[-1]
-            x = nd * af
-            f = self.rFric.run(x) if (tgt["AF"] > 0 or af1 > 0) else np.zeros(BLOCK)
-            fg = FRIC_GAIN_OLD * OUTPUT_BOOST
         vg = VOICE_GAIN * OUTPUT_BOOST * self.comp
-        return v * vg / 65536 + f * fg / 65536
+        return v * vg / 65536
 
 
-# ---------------------------------------------------------------------
-# Consonantes
-# Viejo: F1 F2 F3 bwScale AV AH AF FF BF dur fGlide aGlide
-# Nuevo: F1 F2 F3 bwScale AV AH AF ALo AMid AHi ABy dur fGlide aGlide
-#        (la banda grave se centra en el F2 del tramo; F2 < 0 = el de la vocal)
-# ---------------------------------------------------------------------
+# Tramos: F1 F2 F3 bwScale AV dur fGlide aGlide [FNotch]
 OLD = {
-    "p": ([(250, 800, 2200, 1, 0, 0, 0, 1500, 3000, 70, 8, 6),
-           (250, 800, 2200, 1, 0, 0, .5, 1500, 3000, 6, 8, 1),
-           (250, 800, 2200, 1, 0, .15, 0, 1500, 3000, 10, 8, 3)], 40, 8),
-    "t": ([(300, 1750, 2650, 1, 0, 0, 0, 4200, 2000, 70, 8, 6),
-           (300, 1750, 2650, 1, 0, 0, .6, 4200, 2000, 8, 8, 1),
-           (300, 1750, 2650, 1, 0, .15, 0, 4200, 2000, 12, 8, 3)], 40, 8),
-    "k": ([(280, -1, -1, 1, 0, 0, 0, -1, 700, 70, 8, 6),
-           (280, -1, -1, 1, 0, 0, .6, -1, 700, 15, 8, 1),
-           (280, -1, -1, 1, 0, .2, 0, -1, 700, 20, 8, 3)], 40, 8),
-    "s": ([(300, 1700, 2600, 1, 0, 0, .5, 5500, 2500, 140, 10, 20)], 30, 10),
-    "m": ([(250, 1000, 2200, 3, .35, 0, 0, 0, 1000, 80, 10, 10)], 25, 10),
-    "l": ([(360, 1500, 2800, 1.5, .6, 0, 0, 0, 1000, 60, 15, 10)], 35, 12),
-    "n": ([(250, 1700, 2650, 3, .35, 0, 0, 0, 1000, 70, 10, 10)], 25, 10),
-    "r": ([(400, 1300, 1700, 1, .6, 0, 0, 0, 1000, 40, 15, 8)], 30, 10),
-    "b": ([(250, 700, 2200, 1, .3, 0, 0, 1000, 2000, 60, 8, 6),
-           (250, 700, 2200, 1, .3, 0, .5, 1000, 2000, 6, 8, 1)], 40, 8),
-    "d": ([(300, 1750, 2650, 1, .3, 0, 0, 4200, 2000, 60, 8, 6),
-           (300, 1750, 2650, 1, .3, 0, .6, 4200, 2000, 8, 8, 1)], 40, 8),
-    "g": ([(280, -1, -1, 1, .3, 0, 0, -1, 700, 60, 8, 6),
-           (280, -1, -1, 1, .3, 0, .6, -1, 700, 12, 8, 1)], 40, 8),
-    "f": ([(-1, -1, -1, 1, 0, 0, .35, 3000, 3000, 110, 10, 15)], 30, 10),
-    "sh": ([(-1, -1, -1, 1, 0, 0, .5, 2600, 1800, 130, 10, 20)], 30, 10),
-    "z": ([(300, 1700, 2600, 1, .5, 0, .3, 5500, 2500, 120, 10, 20)], 30, 10),
-    "h": ([(-1, -1, -1, 1, 0, .5, 0, 0, 3000, 90, 10, 15)], 25, 10),
-    "w": ([(300, 610, 2200, 1, .6, 0, 0, 0, 1000, 70, 15, 10)], 25, 10),
+    "m": ([(250, 1000, 2200, 3, .35, 80, 10, 10)], 25, 10),
+    "l": ([(360, 1500, 2800, 1.5, .6, 60, 15, 10)], 35, 12),
+    "n": ([(250, 1700, 2650, 3, .35, 70, 10, 10)], 25, 10),
+    "r": ([(400, 1300, 1700, 1, .6, 40, 15, 8)], 30, 10),
+    "w": ([(300, 610, 2200, 1, .6, 70, 15, 10)], 25, 10),
 }
 
 NEW = {
-    # Oclusivas sordas: oclusión, explosión (espectro según el punto de
-    # articulación), aspiración breve; después la transición a la vocal.
-    "p": ([(250, 800, 2200, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6),
-           (250, 800, 2200, 1, 0, 0, 1.0, 1.4, 0, 0, .35, 10, 8, 1),   # grave y difusa
-           (250, 800, 2200, 1, 0, .35, 0, 0, 0, 0, 0, 15, 8, 3)], 45, 6),
-    "t": ([(300, 1750, 2650, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6),
-           (300, 1750, 2650, 1, 0, 0, 1.0, 0, .4, 1.0, .3, 12, 8, 1),  # aguda
-           (300, 1750, 2650, 1, 0, .35, 0, 0, 0, 0, 0, 15, 8, 3)], 45, 6),
-    "k": ([(280, -1, -1, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6),
-           (280, -1, -1, 1, 0, 0, 1.0, 1.0, .3, 0, 0, 18, 8, 1),       # compacta en F2
-           (280, -1, -1, 1, 0, .4, 0, 0, 0, 0, 0, 20, 8, 3)], 50, 6),
-    # Fricativas sordas: la forma del ruido es lo que las distingue.
-    "s": ([(300, 1700, 2600, 1, 0, 0, 1.0, 0, .1, 1.0, 0, 130, 10, 15)], 40, 8),
-    "sh": ([(300, 1900, 2400, 1, 0, 0, 1.0, 0, 1.0, .4, 0, 140, 10, 15)], 40, 8),
-    "f": ([(300, 900, 2200, 1, 0, 0, .5, 0, 0, .2, 1.0, 120, 10, 15)], 40, 8),
-    "h": ([(-1, -1, -1, 1, 0, .6, 0, 0, 0, 0, 0, 90, 10, 15)], 25, 10),
-    # Sonoras: barra de voz en la oclusión; el ruido va a pulsos.
-    "b": ([(200, 700, 2200, 1, .25, 0, 0, 0, 0, 0, 0, 60, 8, 6),
-           (250, 700, 2200, 1, .25, 0, 1.0, 1.0, 0, 0, .8, 10, 8, 1)], 45, 6),
-    "d": ([(200, 1750, 2650, 1, .25, 0, 0, 0, 0, 0, 0, 60, 8, 6),
-           (300, 1750, 2650, 1, .25, 0, 1.0, 0, .4, 1.0, .3, 10, 8, 1)], 45, 6),
-    "g": ([(200, -1, -1, 1, .25, 0, 0, 0, 0, 0, 0, 60, 8, 6),
-           (280, -1, -1, 1, .25, 0, .8, 1.0, .3, 0, 0, 12, 8, 1)], 50, 6),
-    "z": ([(300, 1700, 2600, 1, .5, 0, .8, 0, .1, 1.0, 0, 110, 10, 15)], 40, 8),
-    # Nasales: resonancia nasal + anti-resonancia (última columna, Hz).
-    "m": ([(450, 1000, 2200, 1.5, .65, 0, 0, 0, 0, 0, 0, 80, 10, 10, 1000)], 15, 6),
-    "n": ([(450, 1700, 2650, 1.5, .65, 0, 0, 0, 0, 0, 0, 70, 10, 10, 2000)], 15, 6),
-    # Líquidas
-
-    "l": ([(360, 1500, 2800, 1.5, .6, 0, 0, 0, 0, 0, 0, 70, 15, 10)], 30, 10),
-    # r: vocal breve, golpe de la lengua (la voz casi se corta), vocal.
-    "r": ([(450, 1400, 1800, 1, .7, 0, 0, 0, 0, 0, 0, 30, 15, 8),
-           (350, 1500, 1700, 1, .08, 0, 0, 0, 0, 0, 0, 22, 6, 3)], 25, 4),
-    "w": ([(300, 610, 2200, 1, .6, 0, 0, 0, 0, 0, 0, 70, 15, 10)], 50, 10),
+    "m": ([(450, 1000, 2200, 1.5, .65, 80, 10, 10, 1000)], 15, 6),
+    "n": ([(450, 1700, 2650, 1.5, .65, 70, 10, 10, 2000)], 15, 6),
+    "l": ([(360, 1500, 2800, 1.5, .6, 70, 15, 10)], 30, 10),
+    "r": ([(450, 1400, 1800, 1, .7, 30, 15, 8),
+           (350, 1500, 1700, 1, .08, 22, 6, 3)], 25, 4),
+    "w": ([(300, 610, 2200, 1, .6, 70, 15, 10)], 50, 10),
 }
 
-SYLLABLES = ["p", "t", "k", "s", "sh", "f", "h", "b", "d", "g", "z", "m", "n", "l", "r", "w"]
+SYLLABLES = ["m", "n", "l", "r", "w"]
 
 
 class Speech:
@@ -356,7 +247,6 @@ class Speech:
         self.state = "OFF"
         self.pitch = 120.0
         self.v = (700, 1300, 2500)
-        self.breath = 0.0
 
     def set_vowel(self, open_, front):
         def lerp(a, b, t):
@@ -378,8 +268,7 @@ class Speech:
     def update(self, synth):
         vF1, vF2, vF3 = self.v
         p = dict(f0=self.pitch, F1=vF1, F2=vF2, F3=vF3, B1=B1_HZ, B2=B2_HZ, B3=B3_HZ,
-                 AV=0, AH=0, AF=0, FF=5000, BF=2000, ALo=0, AMid=0, AHi=0, ABy=0,
-                 AN=0, FNotch=1000)
+                 AV=0, AN=0, FNotch=1000)
         fg, ag = 20.0, RELEASE_MS
         segs, vfg, vag = self.table.get(self.syl, ([], 20, 25))
         if self.state == "CONS":
@@ -389,17 +278,11 @@ class Speech:
             p["F3"] = vF3 if s[2] < 0 else s[2]
             p["B2"] = B2_HZ * s[3]
             p["B3"] = B3_HZ * s[3]
-            p["AV"], p["AH"], p["AF"] = s[4], s[5], s[6]
-            if self.new:
-                p["ALo"], p["AMid"], p["AHi"], p["ABy"] = s[7], s[8], s[9], s[10]
-                dur, fg, ag = s[11], s[12], s[13]
-                if len(s) > 14 and s[14] > 0:  # nasal: centro de la muesca de lugar
-                    p["AN"] = 1.0
-                    p["FNotch"] = s[14]
-            else:
-                p["FF"] = vF2 if s[7] < 0 else s[7]
-                p["BF"] = s[8]
-                dur, fg, ag = s[9], s[10], s[11]
+            p["AV"] = s[4]
+            dur, fg, ag = s[5], s[6], s[7]
+            if self.new and len(s) > 8 and s[8] > 0:
+                p["AN"] = 1.0
+                p["FNotch"] = s[8]
             self.segMs += BMS
             if self.segMs >= dur:
                 self.segMs = 0
@@ -408,7 +291,6 @@ class Speech:
                     self.state = "VOWEL"
         elif self.state == "VOWEL":
             p["AV"] = 1.0
-            p["AH"] = self.breath
             fg, ag = vfg, vag
             self.vowMs += BMS
             if self.released and self.vowMs >= MIN_VOWEL_MS:
@@ -444,10 +326,10 @@ class Mixer:
         return out
 
 
-def render_syllable(syl, new, open_=1.0, front=0.5, hold_ms=320, gap_ms=220, seed=1):
+def render_syllable(syl, new, open_=1.0, front=0.5, hold_ms=320, gap_ms=220):
     """Devuelve (audio, muestra donde empieza la vocal)."""
     table = NEW if new else OLD
-    synth, speech, mix = Synth(new, seed), Speech(table, new), Mixer()
+    synth, speech, mix = Synth(new), Speech(table, new), Mixer()
     speech.set_vowel(open_, front)
     speech.start(syl)
     out = []

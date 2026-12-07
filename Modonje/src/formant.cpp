@@ -13,26 +13,15 @@ constexpr float SHIMMER_MAX = 0.35f; // ±35 % (~±3 dB) de variación de amplit
 // Irregularidad del vibrato (irregularity = 1).
 constexpr float VIB_IRREG_RATE = 0.4f;  // ±40 % de la velocidad
 constexpr float VIB_IRREG_DEPTH = 0.6f; // ±60 % de la profundidad
-constexpr int VIB_NOISE_BLOCKS = 100;   // nuevo objetivo aleatorio cada ~145 ms
-constexpr float VIB_NOISE_GLIDE_MS = 120.0f;
+constexpr int VIB_VARIATION_BLOCKS = 100;
+constexpr float VIB_VARIATION_GLIDE_MS = 120.0f;
 
 // Cuarto formante fijo: no cambia mucho entre vocales pero suma naturalidad.
 constexpr float F4_HZ = 3300.0f;
 constexpr float B4_HZ = 250.0f;
 
-// Ganancias de salida (Q16: 65536 = ×1). Ajustadas con tools/voz_sim.py.
+// Ganancia de salida (Q16: 65536 = ×1). Ajustada con tools/voz_sim.py.
 constexpr int32_t VOICE_GAIN = 17000;
-constexpr int32_t FRIC_GAIN = 60000;
-
-// Banco de filtros del ruido de fricación (calibrado con tools/voz_sim.py).
-// La forma del ruido es lo que distingue s (aguda), sh (media), f (pareja)
-// y las explosiones de p (grave), t (aguda) y k (en el F2 de la vocal).
-constexpr float LO_BW = 300.0f;                    // banda grave: centro = F2 del tramo
-constexpr float MID_HZ = 2700.0f, MID_BW = 500.0f; // banda media
-constexpr float HI_HZ = 5500.0f, HI_BW = 1800.0f;  // banda aguda
-// Normalización (Q12): con amplitud 1 cada banda da el mismo nivel que la
-// aguda. Depende del ancho de banda, no del centro.
-constexpr float LO_NORM = 2.44f, MID_NORM = 1.88f, HI_NORM = 1.0f, BY_NORM = 0.354f;
 
 // Nasalidad (calibrada con tools/voz_sim.py). AN (0..1) lleva:
 //  - el par nasal: resonancia en FNP_HZ y anti-resonancia que va de FNP_HZ
@@ -42,10 +31,6 @@ constexpr float LO_NORM = 2.44f, MID_NORM = 1.88f, HI_NORM = 1.0f, BY_NORM = 0.3
 constexpr float FNP_HZ = 270.0f, BNP_HZ = 200.0f;
 constexpr float FNZ_ON_HZ = 450.0f, BNZ_HZ = 100.0f;
 constexpr float NOTCH_BW_ON = 100.0f, NOTCH_BW_OFF = 500.0f;
-
-// Ruido a pulsos: con voz, el ruido baja este tanto mientras la glotis está
-// cerrada (como el aire real, que sale a golpes al ritmo de la vibración).
-constexpr int32_t PULSE_DEPTH_Q15 = (int32_t)(0.7f * 32768);
 
 // El tono se suaviza siempre igual (evita saltos al mover la perilla).
 constexpr float PITCH_GLIDE_MS = 15.0f;
@@ -217,12 +202,11 @@ void FormantSynth::init(uint32_t seed)
     buildTables(); // solo la primera vez
     rng = seed ? seed : 2463534242u; // cada voz con su propio ruido
     coefTick = seed & 1;             // voces con semillas pares e impares se alternan
-    cur = {120, 700, 1300, 2500, 80, 90, 150, 0, 0, 0, 0, 0, 0, 0, 0, 1000};
+    cur = {120, 700, 1300, 2500, 80, 90, 150, 0, 0, 1000};
     tgt = cur;
     r4.set(F4_HZ, B4_HZ);
     rNP.set(FNP_HZ, BNP_HZ);
     voiceGainQ = (int32_t)(VOICE_GAIN * OUTPUT_BOOST);
-    fricGainQ = (int32_t)(FRIC_GAIN * OUTPUT_BOOST);
 }
 
 int32_t FormantSynth::randQ15()
@@ -318,15 +302,6 @@ void FormantSynth::renderBlock(int32_t *mix)
 
     // Amplitudes: suavizado exponencial.
     cur.AV += (tgt.AV - cur.AV) * kAmp;
-    cur.AH += (tgt.AH - cur.AH) * kAmp;
-    cur.AF += (tgt.AF - cur.AF) * kAmp;
-
-    // La forma del ruido salta directo: AF (que sí se suaviza) controla cuánto se oye.
-    cur.ALo = tgt.ALo;
-    cur.AMid = tgt.AMid;
-    cur.AHi = tgt.AHi;
-    cur.ABy = tgt.ABy;
-
     // Nasalidad: el centro de la muesca solo cambia mientras se pide nasal
     // (al salir hacia la vocal se mantiene, mientras AN baja a 0).
     if (tgt.AN > 0.0f)
@@ -363,14 +338,6 @@ void FormantSynth::renderBlock(int32_t *mix)
         r2.update(cur.F2 * scale, cur.B2);
         r3.update(cur.F3 * scale, cur.B3);
         r4.update(F4_HZ * scale, B4_HZ);
-        // El banco del ruido solo hace falta cuando hay fricación.
-        if (tgt.AF > 0.0f || afQ > 0)
-        {
-            rLo.updatePeak(tgt.F2 * scale, LO_BW); // en el F2 del tramo (locus)
-            rMid.updatePeak(MID_HZ * scale, MID_BW);
-            rHi.updatePeak(HI_HZ * scale, HI_BW);
-        }
-
         // Compensación por F1 bajo (powf): solo si F1 cambió.
         if (fabsf(F1s - compF1) > 2.0f)
         {
@@ -384,27 +351,24 @@ void FormantSynth::renderBlock(int32_t *mix)
     // Ganancias de salida: compensación por F1 bajo (solo en la voz) y volumen.
     float vol = volume * volume; // curva cuadrática: más natural al oído
     int32_t vg1 = (int32_t)(VOICE_GAIN * OUTPUT_BOOST * compGain * vol);
-    int32_t fg1 = (int32_t)(FRIC_GAIN * OUTPUT_BOOST * vol);
     int32_t vgStep = (vg1 - voiceGainQ) / VOICE_BLOCK;
-    int32_t fgStep = (fg1 - fricGainQ) / VOICE_BLOCK;
-    int32_t vg = voiceGainQ, fg = fricGainQ;
+    int32_t vg = voiceGainQ;
 
     // Vibrato: se actualiza una vez por bloque (~690 veces por segundo, sobra para 2-9 Hz).
     vibDepth += (vibDepthTgt - vibDepth) * kKnob;
 
-    // Irregularidad: dos ruidos lentos (uno para la velocidad, otro para la
-    // profundidad) que cada ~145 ms eligen un objetivo al azar y se deslizan hacia él.
-    static const float kVibNoise = glideCoef(VIB_NOISE_GLIDE_MS);
-    if (--vibNoiseTimer <= 0)
+    // Variación lenta aleatoria de velocidad y profundidad del vibrato.
+    static const float kVibVariation = glideCoef(VIB_VARIATION_GLIDE_MS);
+    if (--vibVariationTimer <= 0)
     {
-        vibNoiseTimer = VIB_NOISE_BLOCKS;
+        vibVariationTimer = VIB_VARIATION_BLOCKS;
         vibTargetRate = randQ15() / 32768.0f;
         vibTargetDepth = randQ15() / 32768.0f;
     }
-    vibNoiseRate += (vibTargetRate - vibNoiseRate) * kVibNoise;
-    vibNoiseDepth += (vibTargetDepth - vibNoiseDepth) * kVibNoise;
-    float rate = vibRate * (1.0f + VIB_IRREG_RATE * vibIrreg * vibNoiseRate);
-    float depth = vibDepth * (1.0f + VIB_IRREG_DEPTH * vibIrreg * vibNoiseDepth);
+    vibVariationRate += (vibTargetRate - vibVariationRate) * kVibVariation;
+    vibVariationDepth += (vibTargetDepth - vibVariationDepth) * kVibVariation;
+    float rate = vibRate * (1.0f + VIB_IRREG_RATE * vibIrreg * vibVariationRate);
+    float depth = vibDepth * (1.0f + VIB_IRREG_DEPTH * vibIrreg * vibVariationDepth);
 
     vibPhase += rate * (VOICE_BLOCK / VOICE_FS);
     if (vibPhase >= 1.0f)
@@ -422,25 +386,14 @@ void FormantSynth::renderBlock(int32_t *mix)
 
     // Las amplitudes se interpolan muestra a muestra dentro del bloque
     // para que no haya "escalones" audibles.
-    int32_t av1 = toQ15(cur.AV), ah1 = toQ15(cur.AH), af1 = toQ15(cur.AF);
+    int32_t av1 = toQ15(cur.AV);
     int32_t avStep = (av1 - avQ) / VOICE_BLOCK;
-    int32_t ahStep = (ah1 - ahQ) / VOICE_BLOCK;
-    int32_t afStep = (af1 - afQ) / VOICE_BLOCK;
-    int32_t av = avQ, ah = ahQ, af = afQ;
-
-    // Ganancia de cada banda del ruido (Q12), con su normalización.
-    const bool fricOn = (af1 > 0 || afQ > 0);
-    const int32_t gLo = (int32_t)(cur.ALo * LO_NORM * 4096.0f);
-    const int32_t gMid = (int32_t)(cur.AMid * MID_NORM * 4096.0f);
-    const int32_t gHi = (int32_t)(cur.AHi * HI_NORM * 4096.0f);
-    const int32_t gBy = (int32_t)(cur.ABy * BY_NORM * 4096.0f);
+    int32_t av = avQ;
 
     // 3) Generar las muestras.
     for (int n = 0; n < VOICE_BLOCK; n++)
     {
         av += avStep;
-        ah += ahStep;
-        af += afStep;
 
         // Pulso glotal: derivada de un pulso polinómico (2t - 3t²) durante
         // la fase abierta, cero durante la fase cerrada.
@@ -464,37 +417,17 @@ void FormantSynth::renderBlock(int32_t *mix)
         }
         tilt += (int32_t)(((int64_t)(g - tilt) * tiltK) >> 15);
 
-        // Ruido blanco (xorshift32), rango ±16384.
-        int32_t noise = randQ15() >> 1;
-        // Ruido a pulsos: con la glotis cerrada baja en proporción a la voz.
-        if (t >= 65536)
-            noise = (noise * (32768 - ((PULSE_DEPTH_Q15 * av) >> 15))) >> 15;
-
-        // Rama de voz: fuente -> cascada de formantes.
-        int32_t src = ((tilt * av) >> 15) + ((noise * ah) >> 15);
+        // Fuente glotal -> resonancias nasales y cascada de formantes.
+        int32_t src = (tilt * av) >> 15;
         if (nasalOn) // la nariz, antes de la boca
             src = rNotchZ.tick(rNotchP.tick(rNZ.tick(rNP.tick(src))));
         int32_t v = r4.tick(r3.tick(r2.tick(r1.tick(src))));
 
-        // Rama de fricación: banco de filtros en paralelo.
-        int32_t f = 0;
-        if (fricOn)
-        {
-            int32_t x = (noise * af) >> 15;
-            int64_t acc = (int64_t)gLo * rLo.tick(x) + (int64_t)gMid * rMid.tick(x) +
-                          (int64_t)gHi * rHi.tick(x) + (int64_t)gBy * x;
-            f = (int32_t)(acc >> 12);
-        }
-
         vg += vgStep;
-        fg += fgStep;
-        int32_t s = (int32_t)(((int64_t)v * vg + (int64_t)f * fg) >> 16);
+        int32_t s = (int32_t)(((int64_t)v * vg) >> 16);
         mix[n] += s; // se suma a la mezcla (el pasaaltos y la saturación van en la mezcla)
     }
 
     voiceGainQ = vg1;
-    fricGainQ = fg1;
     avQ = av1;
-    ahQ = ah1;
-    afQ = af1;
 }

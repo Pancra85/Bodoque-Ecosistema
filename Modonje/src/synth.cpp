@@ -196,10 +196,11 @@ void runSelfTest()
     for (auto &v : vowels)
         testSyllable(SYL_VOWEL, v[0], v[1], 300, 200);
 
-    // 3) Sílabas con cada consonante.
-    Serial.println("[autotest] silabas: pa ta ka sa ma la");
-    for (int c = SYL_P; c <= SYL_L; c++)
-        testSyllable((Syllable)c, 1, 0.5f, 220, 200);
+    // 3) Sílabas con consonantes sonoras.
+    Serial.println("[autotest] silabas: ma la na ra wa");
+    const Syllable syllables[] = {SYL_M, SYL_L, SYL_N, SYL_R, SYL_W};
+    for (Syllable s : syllables)
+        testSyllable(s, 1, 0.5f, 220, 200);
 
     Serial.printf("[autotest] fin. Carga del procesador: promedio %lu%%, pico %lu%%\n",
                   audioLoadPct, audioLoadMaxPct);

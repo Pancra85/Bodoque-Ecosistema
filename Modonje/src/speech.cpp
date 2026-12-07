@@ -28,80 +28,24 @@ constexpr Formants CLOSED_BACK = {310, 800, 2300};   // u
 constexpr Formants OPEN_FRONT = {750, 1550, 2600};   // a (adelantada)
 constexpr Formants OPEN_BACK = {700, 1100, 2500};    // a (atrasada)
 
-// ---------------------------------------------------------------------
-// CONSONANTES (calibradas con tools/voz_sim.py). Cada una es una lista de
-// tramos; después del último tramo viene la vocal. Columnas:
-//   F1   F2   F3  bwScale  AV   AH   AF  | ALo AMid AHi ABy | dur fGlide aGlide
-//
-// - Oclusivas (p t k / b d g): primero la oclusión, con los formantes en el
-//   "locus" del punto de articulación; después la explosión y (en las
-//   sordas) una aspiración breve. Al arrancar la vocal los formantes viajan
-//   en línea recta desde el locus: esa transición es la que hace escuchar
-//   p, t o k.
-// - La forma del ruido (columnas ALo..ABy) distingue el punto de articulación:
-//   p grave y difusa, t aguda, k compacta en el F2 de la vocal; s aguda,
-//   sh media, f pareja y suave.
-// - En las sonoras (b d g z) el ruido sale a pulsos con la voz (formant.cpp).
-// ---------------------------------------------------------------------
-const Segment SEG_P[] = {
-    {250, 800, 2200, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6},           // oclusión (labios cerrados)
-    {250, 800, 2200, 1, 0, 0, 1.0f, 1.4f, 0, 0, 0.35f, 10, 8, 1}, // explosión grave y difusa
-    {250, 800, 2200, 1, 0, 0.35f, 0, 0, 0, 0, 0, 15, 8, 3},       // aspiración breve
-};
-const Segment SEG_T[] = {
-    {300, 1750, 2650, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6},
-    {300, 1750, 2650, 1, 0, 0, 1.0f, 0, 0.4f, 1.0f, 0.3f, 12, 8, 1}, // explosión aguda
-    {300, 1750, 2650, 1, 0, 0.35f, 0, 0, 0, 0, 0, 15, 8, 3},
-};
-const Segment SEG_K[] = {
-    {280, -1, -1, 1, 0, 0, 0, 0, 0, 0, 0, 70, 8, 6},             // locus pegado al F2 de la vocal
-    {280, -1, -1, 1, 0, 0, 1.0f, 1.0f, 0.3f, 0, 0, 18, 8, 1},    // explosión compacta en F2
-    {280, -1, -1, 1, 0, 0.4f, 0, 0, 0, 0, 0, 20, 8, 3},
-};
-const Segment SEG_S[] = {
-    {300, 1700, 2600, 1, 0, 0, 1.0f, 0, 0.1f, 1.0f, 0, 130, 10, 15}, // ruido agudo
-};
-const Segment SEG_SH[] = {
-    {300, 1900, 2400, 1, 0, 0, 1.0f, 0, 1.0f, 0.4f, 0, 140, 10, 15}, // ruido medio
-};
-const Segment SEG_F[] = {
-    {300, 900, 2200, 1, 0, 0, 0.5f, 0, 0, 0.2f, 1.0f, 120, 10, 15}, // ruido parejo y suave
-};
-const Segment SEG_H[] = {
-    {-1, -1, -1, 1, 0, 0.6f, 0, 0, 0, 0, 0, 90, 10, 15}, // aspiración filtrada por la vocal
-};
-const Segment SEG_B[] = {
-    {200, 700, 2200, 1, 0.25f, 0, 0, 0, 0, 0, 0, 60, 8, 6},            // oclusión sonora (barra de voz)
-    {250, 700, 2200, 1, 0.25f, 0, 1.0f, 1.0f, 0, 0, 0.8f, 10, 8, 1},   // explosión grave
-};
-const Segment SEG_D[] = {
-    {200, 1750, 2650, 1, 0.25f, 0, 0, 0, 0, 0, 0, 60, 8, 6},
-    {300, 1750, 2650, 1, 0.25f, 0, 1.0f, 0, 0.4f, 1.0f, 0.3f, 10, 8, 1}, // explosión aguda
-};
-const Segment SEG_G[] = {
-    {200, -1, -1, 1, 0.25f, 0, 0, 0, 0, 0, 0, 60, 8, 6},
-    {280, -1, -1, 1, 0.25f, 0, 0.8f, 1.0f, 0.3f, 0, 0, 12, 8, 1},     // explosión compacta en F2
-};
-const Segment SEG_Z[] = {
-    {300, 1700, 2600, 1, 0.5f, 0, 0.8f, 0, 0.1f, 1.0f, 0, 110, 10, 15}, // s con voz (ruido a pulsos)
-};
-// Nasales: murmullo con la resonancia de la nariz y un "hueco" (última
-// columna, Hz) que depende de dónde se cierra la boca: labios (m) o lengua (n).
+// Consonantes sonoras sin aspiración ni fricación. Cada una es una lista de
+// tramos; después del último tramo viene la vocal.
+// En m y n, FNotch define el "hueco" nasal según el punto de cierre.
 const Segment SEG_M[] = {
-    {450, 1000, 2200, 1.5f, 0.65f, 0, 0, 0, 0, 0, 0, 80, 10, 10, 1000},
+    {450, 1000, 2200, 1.5f, 0.65f, 80, 10, 10, 1000},
 };
 const Segment SEG_N[] = {
-    {450, 1700, 2650, 1.5f, 0.65f, 0, 0, 0, 0, 0, 0, 70, 10, 10, 2000},
+    {450, 1700, 2650, 1.5f, 0.65f, 70, 10, 10, 2000},
 };
 const Segment SEG_L[] = {
-    {360, 1500, 2800, 1.5f, 0.6f, 0, 0, 0, 0, 0, 0, 70, 15, 10},
+    {360, 1500, 2800, 1.5f, 0.6f, 70, 15, 10},
 };
 const Segment SEG_R[] = {
-    {450, 1400, 1800, 1, 0.7f, 0, 0, 0, 0, 0, 0, 30, 15, 8}, // vocal breve, F3 bajo
-    {350, 1500, 1700, 1, 0.08f, 0, 0, 0, 0, 0, 0, 22, 6, 3}, // golpe de la lengua: la voz casi se corta
+    {450, 1400, 1800, 1, 0.7f, 30, 15, 8}, // vocal breve, F3 bajo
+    {350, 1500, 1700, 1, 0.08f, 22, 6, 3}, // golpe de la lengua: la voz casi se corta
 };
 const Segment SEG_W[] = {
-    {300, 610, 2200, 1, 0.6f, 0, 0, 0, 0, 0, 0, 70, 15, 10}, // deslizamiento desde una u
+    {300, 610, 2200, 1, 0.6f, 70, 15, 10}, // deslizamiento desde una u
 };
 
 struct SyllableDef
@@ -116,21 +60,10 @@ struct SyllableDef
 const SyllableDef SYLLABLES[NUM_SYLLABLES] = {
     // (transición de formantes hacia la vocal en ms, ataque de la vocal en ms)
     {nullptr, 0, 20, 25}, // SYL_VOWEL
-    SYL(SEG_P, 45, 6),
-    SYL(SEG_T, 45, 6),
-    SYL(SEG_K, 50, 6),
-    SYL(SEG_S, 40, 8),
     SYL(SEG_M, 15, 6),  // nasales: el paso a la vocal es brusco
     SYL(SEG_L, 30, 10),
     SYL(SEG_N, 15, 6),
     SYL(SEG_R, 25, 4),
-    SYL(SEG_B, 45, 6),
-    SYL(SEG_D, 45, 6),
-    SYL(SEG_G, 50, 6),
-    SYL(SEG_F, 40, 8),
-    SYL(SEG_SH, 40, 8),
-    SYL(SEG_Z, 40, 8),
-    SYL(SEG_H, 25, 10),
     SYL(SEG_W, 50, 10),
 };
 
@@ -182,7 +115,7 @@ void Speech::update(FormantSynth &synth)
     const SyllableDef &def = SYLLABLES[current];
 
     // Por defecto: la vocal actual, sin sonido.
-    VoiceParams p = {pitch, vF1, vF2, vF3, B1_HZ, B2_HZ, B3_HZ, 0, 0, 0, 0, 0, 0, 0, 0, 1000};
+    VoiceParams p = {pitch, vF1, vF2, vF3, B1_HZ, B2_HZ, B3_HZ, 0, 0, 1000};
     float freqGlide = 20.0f;
     float ampGlide = RELEASE_MS;
 
@@ -195,12 +128,6 @@ void Speech::update(FormantSynth &synth)
         p.B2 = B2_HZ * sg.bwScale;
         p.B3 = B3_HZ * sg.bwScale;
         p.AV = sg.AV;
-        p.AH = sg.AH;
-        p.AF = sg.AF;
-        p.ALo = sg.ALo;
-        p.AMid = sg.AMid;
-        p.AHi = sg.AHi;
-        p.ABy = sg.ABy;
         if (sg.FNotch > 0)
         {
             p.AN = 1.0f;
@@ -220,7 +147,6 @@ void Speech::update(FormantSynth &synth)
     else if (state == VOWEL)
     {
         p.AV = 1.0f;
-        p.AH = breath;
         freqGlide = def.vowelFreqGlideMs;
         ampGlide = def.vowelAmpGlideMs;
 
