@@ -100,13 +100,14 @@ void assignOscIndex()
     }
 }
 
+//MANDA SALIDA MONO!
 void updateAudioOutput()
 {
     int16_t *audio = amy_update();
 
     for (int i = 0; i < AMY_BLOCK_SIZE; i++)
     {
-        myI2S.write(audio[i * 2 + 0]); // L
+        myI2S.write((int8_t)0); // L
         myI2S.write(audio[i * 2 + 1]); // R
     }
 }

@@ -48,12 +48,12 @@ float mixGain = 1.0f;
 int32_t mixGainQ = 32768; // Q15, valor del bloque anterior
 const float MIX_GAIN_K = 1.0f - expf(-VOICE_BLOCK_MS / 30.0f);
 
-// Manda un bloque mono a los dos canales.
+// Manda un bloque mono a UN SOLO CANAL!.
 void writeBlock(const int16_t *buf)
 {
     for (int i = 0; i < VOICE_BLOCK; i++)
     {
-        myI2S.write(buf[i]); // L
+        myI2S.write((int8_t)0); // L
         myI2S.write(buf[i]); // R
     }
 }

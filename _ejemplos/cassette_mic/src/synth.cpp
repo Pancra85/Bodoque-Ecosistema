@@ -602,8 +602,8 @@ bool playOutputFrame()
     }
     int16_t sample =
         static_cast<int16_t>(amplifiedSample < 0 ? -magnitude : magnitude);
-    dacI2S.write(sample);
-    dacI2S.write(sample);
+    dacI2S.write((int8_t)0); // L
+    dacI2S.write(sample); //R
 
     int64_t phaseQ16 = static_cast<int64_t>(playbackFraction) +
                        static_cast<int64_t>(playbackDirection) * playbackStepQ16;
